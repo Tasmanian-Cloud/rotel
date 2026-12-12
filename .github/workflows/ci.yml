@@ -111,7 +111,7 @@ jobs:
       - name: verify static linking
         run: |
           file target/x86_64-unknown-linux-musl/release/rotel
-          if ldd target/x86_64-unknown-linux-musl/release/rotel 2>&1 | grep -qv "not a dynamic executable"; then
+          if ldd target/x86_64-unknown-linux-musl/release/rotel 2>&1 | grep -qvE "statically linked|not a dynamic executable"; then
             echo "binary is not statically linked:"
             ldd target/x86_64-unknown-linux-musl/release/rotel
             exit 1

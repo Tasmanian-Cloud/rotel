@@ -42,9 +42,39 @@ Verify the result:
 
 ```sh
 file target/x86_64-unknown-linux-musl/release/rotel
+# expect: ELF 64-bit LSB pie executable, x86-64, static-pie linked
 ldd target/x86_64-unknown-linux-musl/release/rotel
-# expect: "not a dynamic executable"
+# expect: statically linked
 ```
+
+On a build host without system `musl-tools`, the musl.cc `x86_64-linux-musl-cross`
+toolchain works with the explicit environment below (this is the verified
+configuration used for this PR; GCC 11.2.1, rustc 1.91.1):
+
+```sh
+export PATH="$TOOLS/x86_64-linux-musl-cross/bin:$PATH"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=x86_64-linux-musl-gcc
+export CC_x86_64_unknown_linux_musl=x86_64-linux-musl-gcc
+export CXX_x86_64_unknown_linux_musl=x86_64-linux-musl-g++
+export AR_x86_64_unknown_linux_musl=x86_64-linux-musl-ar
+cargo build --locked --release --target x86_64-unknown-linux-musl \
+  --no-default-features --features aws_iam,file_receiver,mimalloc
+```
+
+Live smoke test of the static binary (blackhole exporter, built-in traffic
+generator):
+
+```sh
+target/x86_64-unknown-linux-musl/release/rotel start --exporter blackhole \
+  --debug-log traces --otlp-grpc-endpoint 127.0.0.1:4317 --otlp-http-endpoint 127.0.0.1:4318 &
+target/x86_64-unknown-linux-musl/release/generate-otlp traces  --protocol grpc --grpc-endpoint 127.0.0.1:4317
+target/x86_64-unknown-linux-musl/release/generate-otlp metrics --protocol grpc --grpc-endpoint 127.0.0.1:4317
+target/x86_64-unknown-linux-musl/release/generate-otlp logs    --protocol http --http-endpoint 127.0.0.1:4318
+# rotel logs: "Received traces ... resource_spans=1 spans=1", logs return 200 OK
+```
+
+Binary size at the time of writing: 25.7 MB unstripped (`cargo build --release`,
+LTO enabled in `[profile.release]`).
 
 ## CI/release wiring
 

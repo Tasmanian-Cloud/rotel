@@ -72,7 +72,7 @@ jobs:
         if: ${{ matrix.musl }}
         run: |
           file target/${{ matrix.target }}/release/rotel
-          if ldd target/${{ matrix.target }}/release/rotel 2>&1 | grep -qv "not a dynamic executable"; then
+          if ldd target/${{ matrix.target }}/release/rotel 2>&1 | grep -qvE "statically linked|not a dynamic executable"; then
             echo "binary is not statically linked:"
             ldd target/${{ matrix.target }}/release/rotel
             exit 1
