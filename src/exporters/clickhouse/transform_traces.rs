@@ -287,7 +287,7 @@ mod tests {
                 KeyValue {
                     key: "double_attr".to_string(),
                     value: Some(AnyValue {
-                        value: Some(AnyValueValue::DoubleValue(3.14)),
+                        value: Some(AnyValueValue::DoubleValue(3.5)),
                     }),
 
                     key_strindex: 0,

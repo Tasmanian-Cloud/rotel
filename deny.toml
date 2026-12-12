@@ -1,0 +1,66 @@
+# cargo-deny configuration for rotel.
+#
+# Run with `cargo deny check advisories bans licenses sources` from the
+# workspace root. Part of the caretaker / webfold-standards L1 baseline
+# (SUP-2).
+
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "CC0-1.0",
+    # webpki-roots ships the Mozilla root store data under MPL-2.0.
+    "MPL-2.0",
+    # aws-lc-sys (rustls' default crypto provider) declares the OpenSSL
+    # license for the vendored AWS-LC/OpenSSL code it builds.
+    "OpenSSL",
+]
+confidence-threshold = 0.8
+exceptions = []
+
+[licenses.private]
+ignore = false
+registries = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+highlight = "all"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Exactly the git sources in Cargo.lock; `unknown-git = "deny"` refuses
+# anything else. These are the two unpinned git dependencies in Cargo.toml,
+# documented exceptions (both mheffner's branches carrying rotel-specific
+# fixes; Cargo.lock pins their revisions):
+# - daemonize, branch passy-pr54 (upstream PR #54 fix, not yet released)
+# - opentelemetry-prometheus-text-exporter, branch sorted-otel-0.32.1
+#   (sorts data points + attributes for visual stability), behind the
+#   optional `prometheus` feature.
+allow-git = [
+    "https://github.com/mheffner/daemonize",
+    "https://github.com/mheffner/opentelemetry-prometheus-text-exporter",
+]

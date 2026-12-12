@@ -61,6 +61,7 @@ gethostname = "0.5.0"
 glob = { version = "0.3.1", optional = true }
 notify = { version = "8.0", optional = true }
 notify-debouncer-mini = { version = "0.7", optional = true }
+mimalloc = { version = "0.1", optional = true }
 libc = "0.2.170"
 pin-project = "1.1.10"
 futures-util = "0.3.31"
@@ -133,12 +134,25 @@ fluent_receiver = ["dep:rmpv", "dep:rmp-serde"]
 file_receiver = ["dep:glob", "dep:notify", "dep:notify-debouncer-mini"]
 kmsg_receiver = ["dep:tempfile"]
 pprof = ["dep:pprof"]
+mimalloc = ["dep:mimalloc"]
 pyo3 = ["dep:pyo3", "dep:rotel_python_processor_sdk"]
 rust_processor = ["dep:rotel_rust_processor_sdk", "dep:abi_stable"]
 rdkafka = ["dep:rdkafka"]
 file_exporter = ["dep:parquet", "dep:arrow"]
 aws_iam = ["dep:aws-config", "dep:aws-credential-types"]
 prometheus = ["dep:opentelemetry-prometheus-text-exporter"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+# caretaker / webfold-standards L1 baseline groundwork (ENF-2, PAN-1).
+# Only lints with zero current violations are denied. The restriction lints
+# (unwrap_used, expect_used, as_conversions, arithmetic_side_effects) and
+# allow_attributes_without_reason are NOT enabled yet: they fire hundreds
+# of times across the current codebase, and enabling them here would bury
+# real signal under noise. The measured baseline counts are recorded in
+# docs/caretaker-lint-baseline.md so they can be burned down to enablement.
 
 [[bench]]
 name = "flume_bench"

@@ -229,7 +229,7 @@ impl AsyncRustProcessable for opentelemetry_proto::tonic::logs::v1::ResourceLogs
 #[cfg(feature = "rust_processor")]
 pub struct RustProcessor {
     name: String,
-    processor: RotelProcessor_TO<'static, abi_stable::std_types::RBox<()>>,
+    processor: Arc<RotelProcessor_TO<'static, abi_stable::std_types::RBox<()>>>,
 }
 
 #[cfg(feature = "rust_processor")]
@@ -258,7 +258,10 @@ impl RustProcessor {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "unknown".to_string());
 
-        Ok(Self { name, processor })
+        Ok(Self {
+            name,
+            processor: Arc::new(processor),
+        })
     }
 
     /// Get the processor name
@@ -621,26 +624,24 @@ impl Processors {
             .map(|ctx| ctx.clone().into())
             .into();
 
-        // Wrapper to send raw pointers across thread boundary.
-        // SAFETY: RotelProcessor requires Send + Sync, so the underlying
-        // trait objects are safe to access from any thread.
-        struct SendablePtr(*const RotelProcessor_TO<'static, abi_stable::std_types::RBox<()>>);
-        unsafe impl Send for SendablePtr {}
+        // Send Arc handles into the blocking task. `RotelProcessor` requires
+        // Send + Sync, so the `#[sabi_trait]` object is Send + Sync and the
+        // `Arc` clones can cross the thread boundary without any unsafe
+        // pointer wrapping. The task owns its handles, so cancelling (dropping)
+        // this future while the task is running cannot leave the task
+        // dereferencing a pointer into dropped `RustProcessor` memory.
+        let processors: Vec<Arc<RotelProcessor_TO<'static, abi_stable::std_types::RBox<()>>>> =
+            self.rust_processors
+                .iter()
+                .map(|p| Arc::clone(&p.processor))
+                .collect();
 
-        let proc_ptrs: Vec<SendablePtr> = self
-            .rust_processors
-            .iter()
-            .map(|p| SendablePtr(&p.processor as *const _))
-            .collect();
-
-        // The processors outlive the spawn_blocking call because we await it immediately.
         tokio::task::spawn_blocking(move || {
             let mut items = items;
-            for ptr in &proc_ptrs {
-                let proc_ref = unsafe { &*ptr.0 };
+            for processor in &processors {
                 let mut new_items = Vec::with_capacity(items.len());
                 for item in items {
-                    new_items.push(item.process_with_rust(proc_ref, &context));
+                    new_items.push(item.process_with_rust(processor, &context));
                 }
                 items = new_items;
             }
@@ -1007,7 +1008,7 @@ def process_logs(resource_logs):
         );
         RustProcessor {
             name: "test_sync".to_string(),
-            processor,
+            processor: Arc::new(processor),
         }
     }
 
@@ -1239,7 +1240,7 @@ def process_logs(resource_logs):
             );
             RustProcessor {
                 name: label.to_string(),
-                processor,
+                processor: Arc::new(processor),
             }
         };
 
@@ -1262,5 +1263,157 @@ def process_logs(resource_logs):
             .filter(|a| a.key == "order")
             .collect();
         assert_eq!(order_attrs.len(), 3);
+    }
+
+    /// Helper: a sync processor that stalls long enough to lose a
+    /// cancellation race, then marks every span.
+    #[cfg(feature = "rust_processor")]
+    fn make_slow_sync_processor(delay: std::time::Duration) -> RustProcessor {
+        use rotel_rust_processor_sdk::processor::RotelProcessor;
+        use rotel_rust_processor_sdk::types::RKeyValue;
+
+        struct SlowSyncProcessor(std::time::Duration);
+
+        impl RotelProcessor for SlowSyncProcessor {
+            fn process_spans(&self, spans: &mut RResourceSpans, _ctx: &ROption<RRequestContext>) {
+                std::thread::sleep(self.0);
+                for scope in spans.scope_spans.iter_mut() {
+                    for span in scope.spans.iter_mut() {
+                        span.attributes
+                            .push(RKeyValue::string("test.slow", "was_here"));
+                    }
+                }
+            }
+        }
+
+        let processor = RotelProcessor_TO::from_value(
+            SlowSyncProcessor(delay),
+            rotel_rust_processor_sdk::abi_stable::sabi_trait::TD_Opaque,
+        );
+        RustProcessor {
+            name: "test_slow_sync".to_string(),
+            processor: Arc::new(processor),
+        }
+    }
+
+    /// Helper: an async processor that stalls long enough to lose a
+    /// cancellation race, then marks every span.
+    #[cfg(feature = "rust_processor")]
+    fn make_slow_async_processor(delay: std::time::Duration) -> AsyncRustProcessor {
+        use rotel_rust_processor_sdk::processor::AsyncRotelProcessor;
+        use rotel_rust_processor_sdk::types::RKeyValue;
+
+        struct SlowAsyncProcessor(std::time::Duration);
+
+        impl AsyncRotelProcessor for SlowAsyncProcessor {
+            fn process_spans(
+                &self,
+                mut spans: RResourceSpans,
+                _ctx: ROption<RRequestContext>,
+            ) -> ROption<RResourceSpans> {
+                std::thread::sleep(self.0);
+                for scope in spans.scope_spans.iter_mut() {
+                    for span in scope.spans.iter_mut() {
+                        span.attributes
+                            .push(RKeyValue::string("test.slow.async", "was_here"));
+                    }
+                }
+                ROption::RSome(spans)
+            }
+        }
+
+        let processor = AsyncRotelProcessor_TO::from_value(
+            SlowAsyncProcessor(delay),
+            rotel_rust_processor_sdk::abi_stable::sabi_trait::TD_Opaque,
+        );
+        // Call start() like the real load path does
+        processor.start();
+
+        AsyncRustProcessor {
+            name: "test_slow_async".to_string(),
+            processor: std::sync::Arc::new(processor),
+        }
+    }
+
+    /// Test cancellation safety of the sync Rust processor path: dropping the
+    /// run future mid-flight must be safe and leave the processor reusable.
+    /// The blocking task owns `Arc` handles, so it never touches
+    /// `RustProcessor` memory that the cancelled run may have dropped.
+    #[cfg(feature = "rust_processor")]
+    #[tokio::test]
+    async fn test_sync_rust_processor_cancellation_safety() {
+        let request = utilities::otlp::FakeOTLP::trace_service_request_with_spans(1, 2);
+
+        let processors = Processors {
+            processor_modules: Vec::new(),
+            rust_processors: vec![make_slow_sync_processor(std::time::Duration::from_millis(
+                500,
+            ))],
+            async_rust_processors: Vec::new(),
+            async_preserve_on_panic: false,
+        };
+
+        // Cancel while the blocking task is still sleeping.
+        let raced = tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            processors.run_rust_processors(request.resource_spans, &None),
+        )
+        .await;
+        assert!(
+            raced.is_err(),
+            "sync run should have been cancelled mid-flight"
+        );
+
+        // The processor survives the cancellation and the detached task.
+        let request = utilities::otlp::FakeOTLP::trace_service_request_with_spans(1, 2);
+        let result = processors
+            .run_rust_processors(request.resource_spans, &None)
+            .await;
+        assert_eq!(result.len(), 1);
+        let marked = result[0].scope_spans[0].spans[0]
+            .attributes
+            .iter()
+            .find(|a| a.key == "test.slow");
+        assert!(marked.is_some(), "processor unusable after cancellation");
+    }
+
+    /// Test cancellation safety of the async Rust processor path, mirroring
+    /// the sync test.
+    #[cfg(feature = "rust_processor")]
+    #[tokio::test]
+    async fn test_async_rust_processor_cancellation_safety() {
+        let request = utilities::otlp::FakeOTLP::trace_service_request_with_spans(1, 2);
+
+        let processors = Processors {
+            processor_modules: Vec::new(),
+            rust_processors: Vec::new(),
+            async_rust_processors: vec![make_slow_async_processor(
+                std::time::Duration::from_millis(500),
+            )],
+            async_preserve_on_panic: false,
+        };
+
+        // Cancel while the blocking task is still sleeping.
+        let raced = tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            processors.run_async_rust_processors(request.resource_spans, &None),
+        )
+        .await;
+        assert!(
+            raced.is_err(),
+            "async run should have been cancelled mid-flight"
+        );
+
+        // The processor survives the cancellation and the detached task.
+        let request = utilities::otlp::FakeOTLP::trace_service_request_with_spans(1, 2);
+        let result = processors
+            .run_async_rust_processors(request.resource_spans, &None)
+            .await;
+        assert_eq!(result.len(), 1);
+        let marked = result[0].scope_spans[0].spans[0]
+            .attributes
+            .iter()
+            .find(|a| a.key == "test.slow.async");
+        assert!(marked.is_some(), "processor unusable after cancellation");
     }
 }

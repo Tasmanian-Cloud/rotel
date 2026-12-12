@@ -176,12 +176,12 @@ mod tests {
         let parser = JsonParser::new();
 
         let result = parser
-            .parse(r#"{"str": "hello", "int": 42, "float": 3.14, "bool": true}"#)
+            .parse(r#"{"str": "hello", "int": 42, "float": 3.5, "bool": true}"#)
             .unwrap();
 
         assert_eq!(get_string_value(&result, "str"), Some("hello"));
         assert_eq!(get_int_value(&result, "int"), Some(42));
-        assert_eq!(get_double_value(&result, "float"), Some(3.14));
+        assert_eq!(get_double_value(&result, "float"), Some(3.5));
         assert_eq!(get_bool_value(&result, "bool"), Some(true));
     }
 
