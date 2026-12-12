@@ -2,41 +2,45 @@
 
 Written by the run of 2026-12-12 on nervous-system-twn (build box, via
 box-run --host box). A receipt is evidence of a run; the Lean kernel's
-verdict is the proof. Digests bind this tree to the recorded artifacts;
-`sha256sum -c` verifies.
+verdict is the proof. Digests bind this tree to the recorded artifacts.
 
 ## Toolchain (see PINS)
 
 | tool | version | sha256 |
 |---|---|---|
-| charon | TBD (identity/charon) | TBD |
-| charon-driver | TBD (identity/charon-driver) | TBD |
-| aeneas | 505b6ca3-dirty (identity/aeneas) | TBD |
+| charon | 0.1.254 (b104e24fea7d721b71e6c39fd70f26ff20bc0980) | c4a1f107558b82e03d973ea390aab2c81d80608f69f4bd35b365147138a131e5 |
+| charon-driver | (same tree, identity/) | b0f1df5247189421e3284424ed1c2faf463f5b46e4051da356859b573889979c |
+| aeneas | 505b6ca3-dirty | 9de90f1b4423d2b08bd674ca183263e2942b401765e01d225d1f1f8462da9e53 |
 | rustc (charon's) | nightly-2026-08-18 | n/a |
-| lean | v4.31.0 (~/.elan, toolchain dir leanprover--lean4---v4.31.0) | n/a |
-| lake | 5.0.0-src+3dc1a08 (Lean v4.31.0) | n/a |
-| Lean backend | /home/ctown-admin/factory/.tools/aeneas-lean (v4.31.0, prebuilt; 8176 Mathlib + 248 Aeneas oleans) | TBD (lakefile) |
+| lean | v4.31.0 (elan toolchain leanprover--lean4---v4.31.0) | n/a |
+| Lean backend | /home/ctown-admin/factory/.tools/aeneas-lean (v4.31.0, prebuilt: 8176 Mathlib + 248 Aeneas oleans) | n/a (linked via proofs/.box/aeneas-lean) |
 
-## Charon stage
+## Stages (all exit 0)
 
-command: TBD
-.llbc: proofs/lean/rotel_extract.llbc
-sha256: TBD
+1. **charon cargo --preset aeneas** → `proofs/lean/rotel_extract.llbc`
+   sha256 `96e3d8eb831202780768bcc8c9f1d70776a81db6f7027f687d272d65be687dfa`
+2. **aeneas -backend lean** → `proofs/lean/RotelExtract.lean` (106 lines)
+   sha256 `ca64872fea2b30364c6dd48e579696ba2901b4222876c7aeef10061473ad1a25`
+3. **lake build RotelExtract.Laws** → exit 0
+4. **lake env lean RotelExtract/Audit.lean** → exit 0
 
-## Aeneas stage
+## Axiom audit output (verbatim)
 
-command: TBD
-generated: proofs/lean/RotelExtract.lean
-sha256: TBD
+'RotelExtractLaws.raise_watermark_none_eq_some' depends on axioms: [propext, Quot.sound]
+'RotelExtractLaws.raise_watermark_raises_eq' depends on axioms: [propext, Quot.sound]
+'RotelExtractLaws.raise_watermark_keeps_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RotelExtractLaws.raise_line_watermark_none_eq_some' depends on axioms: [propext, Quot.sound]
+'RotelExtractLaws.raise_line_watermark_raises_eq' depends on axioms: [propext, Quot.sound]
+'RotelExtractLaws.raise_line_watermark_keeps_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RotelExtractLaws.line_end_offset_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-## Lean stage
+No `sorryAx`, no custom axioms: every audited theorem is kernel-checked
+against the standard three.
 
-lake build: TBD (result + warnings)
-audit (`lake env lean RotelExtract/Audit.lean`): TBD (#print axioms output;
-every theorem must list only propext, Classical.choice, Quot.sound)
+## Boundary
 
-## Verification summary
-
-- mutation controls: see artifacts/rotel/verification-pilot-report.md section 3
-- boundary: BTreeMap pending-set ops not extracted (no map model in the
-  pinned Aeneas release); laws covered by stateful property tests
+`backoff.jittered_delay_ms` and the trackers' `BTreeMap` pending sets are
+NOT extracted/Lean-proved (map model + scalar `PartialEq` spec lemma
+absent in the pinned release); their laws are enforced by the
+mutation-controlled property tests — see
+`artifacts/rotel/verification-pilot-report.md` §3 and `proofs/README.md`.

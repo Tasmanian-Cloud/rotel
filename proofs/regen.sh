@@ -80,7 +80,7 @@ run_extract() {
 }
 
 run_lean() {
-    (cd "$PROOF_DIR/lean" && lake build && lake env lean RotelExtract/Audit.lean)
+    (cd "$PROOF_DIR/lean" && lake build RotelExtract.Laws && lake env lean RotelExtract/Audit.lean)
 }
 
 case "${1:-}" in
