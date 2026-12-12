@@ -35,6 +35,9 @@ pub(crate) mod errors;
 mod client;
 mod grpc_codec;
 mod http_codec;
+
+#[cfg(test)]
+mod property_tests;
 pub mod signer;
 
 use crate::exporters::http::retry::RetryConfig;

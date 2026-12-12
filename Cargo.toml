@@ -102,6 +102,8 @@ humantime-serde = "1.1.1"
 tempfile = { version = "3.19", optional = true }
 
 [dev-dependencies]
+proptest = "1"
+hegeltest = "=0.54.1"
 tokio-test = "0.4.4"
 httpmock = "0.7.0"
 criterion = { version = "0.5.1", features = ["async_tokio"] }

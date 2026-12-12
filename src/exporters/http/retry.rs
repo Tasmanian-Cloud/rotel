@@ -16,6 +16,9 @@ use tower::BoxError;
 use tower::retry::Policy;
 use tracing::info;
 
+#[cfg(test)]
+mod property_tests;
+
 #[derive(Debug, Clone)]
 pub struct RetryConfig {
     pub initial_backoff: Duration,
@@ -220,18 +223,13 @@ where
 
                 let backoff_ms = self.current_backoff.as_millis() as i64;
 
-                let mut v = backoff_ms / 2;
-                // avoid div by zero
-                if v == 0 {
-                    v = 1;
-                }
-
-                // Exponential backoff with jitter
-                let jitter = (rand::random::<i64>() % v) - (v / 2);
-                let mut sleep_ms = backoff_ms + jitter;
-                if sleep_ms < 0 {
-                    sleep_ms = 1;
-                }
+                // Exponential backoff with jitter. The arithmetic lives in
+                // `pure::backoff` so the tests and the proofs in `proofs/`
+                // bind the exact function production runs.
+                let sleep_ms = crate::pure::backoff::jittered_delay_ms(
+                    backoff_ms,
+                    rand::random::<i64>(),
+                );
                 let sleep_duration = Duration::from_millis(sleep_ms as u64);
 
                 // If the sleep duration would put us over the maximum elapsed time, then

@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, HashMap};
+use crate::pure::offsets::ScalarLedger;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 #[rustfmt::skip]
-type PartitionMap = RwLock<HashMap<i32, Arc<Mutex<BTreeMap<i64, ()>>>>>;
+type PartitionMap = RwLock<HashMap<i32, Arc<Mutex<ScalarLedger>>>>;
 /// BTreeMap-based implementation of OffsetTracker.
 ///
 /// Uses a BTreeMap per partition to maintain sorted offsets,
 /// allowing O(1) access to the minimum offset.
 /// Uses per-partition locks to allow concurrent access to different partitions.
+///
+/// Each partition's pending offsets and its high-water mark live together in
+/// a `ScalarLedger` (see `crate::pure::offsets`), the same pure code the
+/// proofs in `proofs/` extract.
 pub struct BTreeMapOffsetTracker {
-    /// Maps partition to a mutex-protected sorted set of pending offsets
-    /// Using () as value since we only need the keys
+    /// Maps partition to the partition's ledger: its pending offsets and
+    /// high-water mark, behind a per-partition lock.
     partitions: PartitionMap,
-    high_water_marks: HashMap<i32, i64>,
 }
 
 impl Default for BTreeMapOffsetTracker {
@@ -27,12 +31,11 @@ impl BTreeMapOffsetTracker {
     pub fn new() -> Self {
         Self {
             partitions: RwLock::new(HashMap::new()),
-            high_water_marks: HashMap::new(), // This is only going to be updated by a single thread,
         }
     }
 
     fn track(&self, partition: i32, offset: i64) {
-        // Get or create the partition's BTreeMap with read lock first
+        // Get or create the partition's ledger with read lock first
         let partition_lock = {
             let partitions = self.partitions.read().unwrap();
             if let Some(partition_map) = partitions.get(&partition) {
@@ -44,60 +47,42 @@ impl BTreeMapOffsetTracker {
                 // Double-check in case another thread created it
                 partitions
                     .entry(partition)
-                    .or_insert_with(|| Arc::new(Mutex::new(BTreeMap::new())))
+                    .or_insert_with(|| Arc::new(Mutex::new(ScalarLedger::new())))
                     .clone()
             }
         };
 
         // Now acquire the partition-specific lock and insert
-        let mut offsets = partition_lock.lock().unwrap();
-        offsets.insert(offset, ());
+        partition_lock.lock().unwrap().track(offset);
     }
 
     fn acknowledge(&mut self, partition: i32, offset: i64) {
-        let hwm = self.high_water_marks.get(&partition);
-        match hwm {
-            None => {
-                self.high_water_marks.insert(partition, offset);
-            }
-            Some(h) => {
-                if *h < offset {
-                    self.high_water_marks.insert(partition, offset);
-                }
-            }
-        }
-        // Get the partition's BTreeMap
-        let partition_lock = {
+        let existing = {
             let partitions = self.partitions.read().unwrap();
             partitions.get(&partition).cloned()
         };
 
-        if let Some(partition_lock) = partition_lock {
-            let should_remove = {
-                let mut offsets = partition_lock.lock().unwrap();
-                offsets.remove(&offset);
-                offsets.is_empty()
-            };
-
-            // Clean up empty partition entries to prevent memory leak
-            if should_remove {
+        let partition_lock = match existing {
+            Some(partition_lock) => partition_lock,
+            None => {
+                // The acknowledgement still moves the partition's high-water
+                // mark (this caller observed the export), so create the
+                // ledger; warn the way an ack before any track always has.
+                tracing::warn!(
+                    partition = partition,
+                    offset = offset,
+                    "Received acknowledgment for unknown partition"
+                );
                 let mut partitions = self.partitions.write().unwrap();
-                // Double-check it's still empty (another thread might have added)
-                if let Some(partition_map) = partitions.get(&partition) {
-                    let offsets = partition_map.lock().unwrap();
-                    if offsets.is_empty() {
-                        drop(offsets);
-                        partitions.remove(&partition);
-                    }
-                }
+                // Double-check in case another thread created it
+                partitions.entry(partition).or_default().clone()
             }
-        } else {
-            tracing::warn!(
-                partition = partition,
-                offset = offset,
-                "Received acknowledgment for unknown partition"
-            );
-        }
+        };
+
+        // The ledger (and its high-water mark) stays registered once the
+        // pending set drains, so a fully acknowledged partition keeps its
+        // high-water mark for the committer.
+        partition_lock.lock().unwrap().acknowledge(offset);
     }
 
     /// Handle a nacked message - behaves like acknowledge when disable_exporter_indefinite_retry is true
@@ -116,7 +101,10 @@ impl BTreeMapOffsetTracker {
 
     // Returns the highest acknowledged offset for a partition (high water mark)
     pub fn get_high_water_mark(&self, partition: i32) -> Option<i64> {
-        self.high_water_marks.get(&partition).copied()
+        let partitions = self.partitions.read().unwrap();
+        partitions
+            .get(&partition)
+            .and_then(|partition_lock| partition_lock.lock().unwrap().high_water_mark())
     }
 
     fn get_committable_offsets(&self) -> HashMap<i32, i64> {
@@ -124,10 +112,11 @@ impl BTreeMapOffsetTracker {
         let mut committable = HashMap::new();
 
         for (partition, partition_lock) in partitions.iter() {
-            let offsets = partition_lock.lock().unwrap();
-            // Get the minimum offset for this partition
-            if let Some((min_offset, _)) = offsets.first_key_value() {
-                committable.insert(*partition, *min_offset);
+            let ledger = partition_lock.lock().unwrap();
+            // Get the minimum offset for this partition; partitions with an
+            // empty pending set have nothing to commit.
+            if let Some(min_offset) = ledger.committable() {
+                committable.insert(*partition, min_offset);
             }
         }
         committable
@@ -135,20 +124,16 @@ impl BTreeMapOffsetTracker {
 
     fn lowest_pending_offset(&self, partition: i32) -> Option<i64> {
         let partitions = self.partitions.read().unwrap();
-        partitions.get(&partition).and_then(|partition_lock| {
-            let offsets = partition_lock.lock().unwrap();
-            offsets.first_key_value().map(|(offset, _)| *offset)
-        })
+        partitions
+            .get(&partition)
+            .and_then(|partition_lock| partition_lock.lock().unwrap().lowest_pending())
     }
 
     fn pending_count(&self, partition: i32) -> usize {
         let partitions = self.partitions.read().unwrap();
         partitions
             .get(&partition)
-            .map(|partition_lock| {
-                let offsets = partition_lock.lock().unwrap();
-                offsets.len()
-            })
+            .map(|partition_lock| partition_lock.lock().unwrap().pending_count())
             .unwrap_or(0)
     }
 
@@ -156,10 +141,7 @@ impl BTreeMapOffsetTracker {
         let partitions = self.partitions.read().unwrap();
         partitions
             .values()
-            .map(|partition_lock| {
-                let offsets = partition_lock.lock().unwrap();
-                offsets.len()
-            })
+            .map(|partition_lock| partition_lock.lock().unwrap().pending_count())
             .sum()
     }
 }
@@ -324,6 +306,12 @@ impl Default for TopicTrackers {
         Self::new(false) // Default to indefinite retry (safer default)
     }
 }
+
+#[cfg(test)]
+mod property_tests;
+
+#[cfg(test)]
+mod hegel_tests;
 
 #[cfg(test)]
 mod tests {

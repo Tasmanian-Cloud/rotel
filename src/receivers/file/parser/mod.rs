@@ -13,6 +13,9 @@ pub mod nginx;
 mod regex;
 mod traits;
 
+#[cfg(test)]
+mod property_tests;
+
 pub use json::JsonParser;
 pub use regex::RegexParser;
 pub use traits::{ParsedLog, Parser, bool_value, double_value, int_value, string_value};
