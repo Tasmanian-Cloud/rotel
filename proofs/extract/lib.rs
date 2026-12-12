@@ -24,10 +24,10 @@
 
 #![forbid(unsafe_code)]
 
-#[path = "../../../src/pure/backoff.rs"]
+#[path = "../../src/pure/backoff.rs"]
 pub mod backoff;
 
-#[path = "../../../src/pure/offsets.rs"]
+#[path = "../../src/pure/offsets.rs"]
 pub mod offsets;
 
 /// One jittered retry delay, in milliseconds: the exact function
