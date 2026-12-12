@@ -47,7 +47,7 @@ export PATH="$HOME/.elan/bin:$PATH"
 # The backend's own lean-toolchain governs the lake build; link it where the
 # lakefile's `require` path resolves. .box/ is gitignored (tools, not source).
 mkdir -p "$PROOF_DIR/.box"
-ln -sfn "$LEAN_BACKEND_SRC" "$PROOF_DIR/.box/aeneas"
+ln -sfn "$LEAN_BACKEND_SRC" "$PROOF_DIR/.box/aeneas-lean"
 
 CRATE=rotel_extract
 LLBC="$PROOF_DIR/lean/$CRATE.llbc"

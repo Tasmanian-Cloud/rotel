@@ -68,7 +68,7 @@ BOX=/home/ctown-admin/factory/apeiron-aeneas-build/identity     # pinned charon/
 LEAN_BACKEND=/home/ctown-admin/factory/.tools/aeneas-lean       # pinned backend, prebuilt
 
 # 0. disk guard: keep the proof scratch tiny; df -h / first
-mkdir -p proofs/.box && ln -sfn "$LEAN_BACKEND" proofs/.box/aeneas
+mkdir -p proofs/.box && ln -sfn "$LEAN_BACKEND" proofs/.box/aeneas-lean
 
 # 1. Charon: rotel-extract -> LLBC (run from the repo root so Source:
 #    annotations stay relative and byte-stable)
