@@ -1,0 +1,4 @@
+# Toolchain link and build outputs are local; nothing under here is source.
+.box/
+.lake/
+target/

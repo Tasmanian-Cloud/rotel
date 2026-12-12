@@ -1,0 +1,42 @@
+# Rotel proofs — receipts of the green run
+
+Written by the run of 2026-12-12 on nervous-system-twn (build box, via
+box-run --host box). A receipt is evidence of a run; the Lean kernel's
+verdict is the proof. Digests bind this tree to the recorded artifacts;
+`sha256sum -c` verifies.
+
+## Toolchain (see PINS)
+
+| tool | version | sha256 |
+|---|---|---|
+| charon | TBD (identity/charon) | TBD |
+| charon-driver | TBD (identity/charon-driver) | TBD |
+| aeneas | 505b6ca3-dirty (identity/aeneas) | TBD |
+| rustc (charon's) | nightly-2026-08-18 | n/a |
+| lean | v4.31.0 (~/.elan, toolchain dir leanprover--lean4---v4.31.0) | n/a |
+| lake | 5.0.0-src+3dc1a08 (Lean v4.31.0) | n/a |
+| Lean backend | /home/ctown-admin/factory/.tools/aeneas-lean (v4.31.0, prebuilt; 8176 Mathlib + 248 Aeneas oleans) | TBD (lakefile) |
+
+## Charon stage
+
+command: TBD
+.llbc: proofs/lean/rotel_extract.llbc
+sha256: TBD
+
+## Aeneas stage
+
+command: TBD
+generated: proofs/lean/RotelExtract.lean
+sha256: TBD
+
+## Lean stage
+
+lake build: TBD (result + warnings)
+audit (`lake env lean RotelExtract/Audit.lean`): TBD (#print axioms output;
+every theorem must list only propext, Classical.choice, Quot.sound)
+
+## Verification summary
+
+- mutation controls: see artifacts/rotel/verification-pilot-report.md section 3
+- boundary: BTreeMap pending-set ops not extracted (no map model in the
+  pinned Aeneas release); laws covered by stateful property tests

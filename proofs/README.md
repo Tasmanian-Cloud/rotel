@@ -1,0 +1,101 @@
+# Rotel's proofs
+
+*What is proved, how to reproduce it, and what is deliberately not proved.*
+
+This package is the Charon → Aeneas → Lean4 pilot for Rotel. It follows the
+wirefold/iotaDB pattern: one extraction root `#[path]`-includes the **real**
+Rust sources, Charon lowers them to LLBC, Aeneas translates the LLBC to
+Lean, and the handwritten Lean files prove laws about the generated
+definitions. An axiom audit closes the package.
+
+| piece | where | role |
+|---|---|---|
+| the extraction root | `extract/lib.rs` | `#[path]`-includes the real `src/pure/backoff.rs` and `src/pure/offsets.rs`; the `w_*` wrappers are Charon's roots |
+| the generated Lean | `lean/RotelExtract.lean` | Aeneas's output over the real sources |
+| the laws | `lean/RotelExtract/Laws.lean` | handwritten theorems about the generated definitions |
+| the axiom audit | `lean/RotelExtract/Audit.lean` | `#print axioms` for every theorem |
+| the pins | `PINS` | Aeneas release, Charon commit, Rust and Lean toolchains |
+| the receipts | `RECEIPTS` | digests of the `.llbc` and generated `.lean` artifacts, `lake build` and `#print axioms` output |
+
+## What is proved
+
+The pure cores that production itself calls:
+
+* **`pure::offsets::raise_watermark`** — the high-water-mark rule the kafka
+  tracker applies on every acknowledgement
+  (`src/receivers/kafka/offset_tracker.rs`). Laws: the mark never regresses;
+  after `raise_watermark h o`, `h` is `Some max(h, o)`; the mark is `None`
+  exactly when no offset was ever acknowledged.
+* **`pure::offsets::raise_line_watermark`** — the same rule for the file
+  tracker (`src/receivers/file/offset_tracker.rs`), over `LineOffset`s
+  compared by begin offset.
+* **`pure::offsets::LineOffset::end_offset`** — the resume-position
+  arithmetic the file tracker persists (`offset + len`).
+* **`pure::backoff::jittered_delay_ms`** — the jitter arithmetic
+  `src/exporters/http/retry.rs` calls for every retry delay. Laws: the
+  result is always `>= 1`; it never reaches `backoff + width` where
+  `width = max(backoff/2, 1)`; for a non-negative draw it stays at or below
+  `backoff + width/2`.
+
+## What is deliberately NOT proved (the boundary)
+
+* **The pending sets.** `ScalarLedger` / `LineLedger` keep pending offsets
+  in `BTreeMap`s. The pinned Aeneas release has no map model: extracting
+  those functions would turn `insert`/`remove`/`first` into opaque axioms,
+  and a theorem about opaque axioms is vacuous. Their laws (committable =
+  lowest pending; no committed offset above an unacked one; prefix
+  advancement; watermark never rewinds) are covered by the stateful
+  property tests in
+  `src/receivers/kafka/offset_tracker/property_tests.rs`,
+  `src/receivers/file/offset_tracker/property_tests.rs` and
+  `src/receivers/kafka/offset_tracker/hegel_tests.rs` — each validated with mutation
+  controls (see the PR description and
+  `artifacts/rotel/verification-pilot-report.md`).
+* **The retry policy's wall-clock logic** (`Instant::now`, broadcast wake
+ ups) — time-dependent, outside the pure extraction; covered by the
+  property tests in `src/exporters/http/retry/property_tests.rs`.
+
+Per `proof-verifier.md`: nothing here invents a weaker hand-written model
+and calls it a Charon/Aeneas proof — the hand-free theorems are about the
+extracted definitions, and everything else is labelled a test.
+
+## How to reproduce
+
+On the build box (nervous-system-twn), inside a checkout of this branch:
+
+```sh
+BOX=/home/ctown-admin/factory/apeiron-aeneas-build/identity     # pinned charon/aeneas
+LEAN_BACKEND=/home/ctown-admin/factory/.tools/aeneas-lean       # pinned backend, prebuilt
+
+# 0. disk guard: keep the proof scratch tiny; df -h / first
+mkdir -p proofs/.box && ln -sfn "$LEAN_BACKEND" proofs/.box/aeneas
+
+# 1. Charon: rotel-extract -> LLBC (run from the repo root so Source:
+#    annotations stay relative and byte-stable)
+SYSROOT=proofs/.box/aeneas-sysroot
+export CHARON_MIRI_SYSROOT=$SYSROOT CHARON_MIRI_SYSROOTS=$SYSROOT MIRI_SYSROOT=$SYSROOT
+"$BOX/charon" cargo --preset aeneas \
+    --dest-file proofs/lean/rotel_extract.llbc \
+    --start-from crate::w_jittered_delay_ms \
+    --start-from crate::w_raise_watermark \
+    --start-from crate::w_raise_line_watermark \
+    --start-from crate::w_line_end_offset \
+    -- --manifest-path proofs/extract/Cargo.toml --locked --offline --lib \
+       --target-dir proofs/extract/target
+
+# 2. Aeneas: LLBC -> Lean
+"$BOX/aeneas" -backend lean -dest proofs/lean -no-progress-bar \
+    proofs/lean/rotel_extract.llbc
+
+# 3. Lean: build the backend-linked package, then the axiom audit
+cd proofs/lean && ~/.elan/bin/lake build && ~/.elan/bin/lake env lean RotelExtract/Audit.lean
+```
+
+`RECEIPTS` records the exact runs: sha256 of the `.llbc` and of every
+generated `.lean` file, the tool versions, the `lake build` result and the
+`#print axioms` output.
+
+## Receipts
+
+See `RECEIPTS` (written by the green run; the digests there are checked
+against this tree).
