@@ -717,7 +717,7 @@ mod tests {
                     value: Some(Value::StringValue("test_string".to_string())),
                 },
                 AnyValue {
-                    value: Some(Value::DoubleValue(3.14)),
+                    value: Some(Value::DoubleValue(3.5)),
                 },
                 AnyValue {
                     value: Some(Value::BoolValue(true)),
@@ -758,7 +758,7 @@ mod tests {
                     _ => panic!("Expected Str at index 1"),
                 }
                 match &values[2] {
-                    JsonType::Double(d) => assert_eq!(*d, 3.14),
+                    JsonType::Double(d) => assert_eq!(*d, 3.5),
                     _ => panic!("Expected Double at index 2"),
                 }
                 match &values[3] {

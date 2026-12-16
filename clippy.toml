@@ -1,0 +1,16 @@
+# Clippy configuration for rotel.
+#
+# Tunable lint settings for the clippy lints enabled in the [lints] section
+# of Cargo.toml. Part of the caretaker / webfold-standards L1 baseline.
+#
+# The restriction lints (unwrap_used, expect_used, as_conversions,
+# arithmetic_side_effects) are not enabled yet; the current violation
+# counts are recorded in docs/caretaker-lint-baseline.md.
+
+allow-comparison-to-zero = false
+allow-dbg-in-tests = false
+allow-expect-in-consts = false
+allow-expect-in-tests = false
+allow-mixed-uninlined-format-args = false
+allow-one-hash-in-raw-strings = false
+allow-panic-in-tests = false
