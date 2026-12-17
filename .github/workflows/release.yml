@@ -23,6 +23,11 @@ jobs:
           - target: aarch64-apple-darwin
             runner: macos-latest
             os: macos
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-22.04
+            os: ubuntu
+            musl: true
+            build_args: --no-default-features --features aws_iam,file_receiver,mimalloc
     steps:
       - uses: actions/checkout@v4
       - name: Check version matches tag
@@ -46,6 +51,9 @@ jobs:
       - name: install protoc linux
         if: matrix.os == 'ubuntu'
         run: sudo apt-get install -y protobuf-compiler
+      - name: install musl toolchain
+        if: ${{ matrix.musl }}
+        run: sudo apt-get install -y musl-tools
       - name: install protoc macos
         if: matrix.os == 'macos'
         run: brew install protobuf
@@ -59,8 +67,18 @@ jobs:
         uses: actions-rs/cargo@v1
         with:
           command: build
-          args: --release --locked --target ${{ matrix.target }}
+          args: --release --locked --target ${{ matrix.target }} ${{ matrix.build_args }}
+      - name: verify static linking (musl)
+        if: ${{ matrix.musl }}
+        run: |
+          file target/${{ matrix.target }}/release/rotel
+          if ldd target/${{ matrix.target }}/release/rotel 2>&1 | grep -qvE "statically linked|not a dynamic executable"; then
+            echo "binary is not statically linked:"
+            ldd target/${{ matrix.target }}/release/rotel
+            exit 1
+          fi
       - name: build clickhouse-ddl
+        if: ${{ !matrix.musl }}
         uses: actions-rs/cargo@v1
         with:
           command: build

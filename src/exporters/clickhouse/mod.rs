@@ -830,7 +830,7 @@ mod tests {
             KeyValue {
                 key: format!("level{}-double", depth),
                 value: Some(AnyValue {
-                    value: Some(AnyValueValue::DoubleValue(depth as f64 * 3.14)),
+                    value: Some(AnyValueValue::DoubleValue(depth as f64 * 3.5)),
                 }),
 
                 key_strindex: 0,

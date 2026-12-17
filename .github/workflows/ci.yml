@@ -86,6 +86,37 @@ jobs:
           command: build
           args: --target ${{ matrix.target }} --no-default-features --features file_receiver
 
+  # Build check for static musl: portable binary, no glibc dependency.
+  # `rust_processor` (abi_stable .so loading) and `pyo3` are excluded from
+  # this feature set: they cannot work in a fully static binary. `rdkafka`
+  # is excluded because its C dependencies (librdkafka/openssl/zstd) are not
+  # part of the verified static musl feature set.
+  build-musl:
+    name: build - x86_64-unknown-linux-musl (static)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: update apt cache
+        run: sudo apt-get update
+      - name: install protoc and musl toolchain
+        run: sudo apt-get install -y protobuf-compiler musl-tools
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: x86_64-unknown-linux-musl
+          rustflags: ""
+      - name: build static musl binary with mimalloc
+        run: |
+          cargo build --locked --release --target x86_64-unknown-linux-musl \
+            --no-default-features --features aws_iam,file_receiver,mimalloc
+      - name: verify static linking
+        run: |
+          file target/x86_64-unknown-linux-musl/release/rotel
+          if ldd target/x86_64-unknown-linux-musl/release/rotel 2>&1 | grep -qvE "statically linked|not a dynamic executable"; then
+            echo "binary is not statically linked:"
+            ldd target/x86_64-unknown-linux-musl/release/rotel
+            exit 1
+          fi
+
   # Check formatting with rustfmt
   formatting:
     name: cargo fmt

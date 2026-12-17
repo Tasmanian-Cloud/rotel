@@ -40,7 +40,9 @@ mod http_codec;
 mod property_tests;
 pub mod signer;
 
-use crate::exporters::http::retry::RetryConfig;
+// Re-exported because `config_builder` (public) takes a `RetryConfig`:
+// benches and downstream users must be able to name the type.
+pub use crate::exporters::http::retry::RetryConfig;
 use crate::exporters::otlp::config::OTLPExporterConfig;
 use clap::ValueEnum;
 use opentelemetry::global;

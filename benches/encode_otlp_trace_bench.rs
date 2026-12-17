@@ -6,9 +6,11 @@ use criterion::{criterion_group, criterion_main};
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use prost::Message;
 use rotel::exporters::otlp;
+use rotel::exporters::otlp::RetryConfig;
 use rotel::exporters::otlp::request::RequestBuilder;
 use rotel::exporters::otlp::{CompressionEncoding, Endpoint, Protocol, request};
 use rotel::telemetry::RotelCounter;
+use std::time::Duration;
 use utilities::otlp::FakeOTLP;
 
 #[derive(Clone)]
@@ -22,6 +24,12 @@ fn build_request_builder() -> RequestBuilder<ExportTraceServiceRequest> {
         "trace",
         Endpoint::Base("http://localhost:4317".to_string()),
         Protocol::Grpc,
+        RetryConfig::new(
+            Duration::from_secs(5),
+            Duration::from_secs(30),
+            Duration::from_secs(300),
+            false,
+        ),
     )
     .with_compression_encoding(CompressionEncoding::Gzip);
     request::build_traces(&config, RotelCounter::NoOpCounter).unwrap()
