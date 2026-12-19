@@ -63,8 +63,9 @@ against the standard three.
 
 ## Boundary
 
-`backoff.jittered_delay_ms` and the trackers' `BTreeMap` pending sets are
-NOT extracted/Lean-proved (map model + scalar `PartialEq` spec lemma
-absent in the pinned release); their laws are enforced by the
-mutation-controlled property tests — see
-`artifacts/rotel/verification-pilot-report.md` §3 and `proofs/README.md`.
+The laws of `backoff.jittered_delay_ms` (extracted, but no scalar
+`PartialEq` specification lemma in the pinned release) and of the
+trackers' `BTreeMap` pending sets (not extracted; no map model) are NOT
+Lean-proved; they are enforced by the mutation-controlled property tests
+— see the verification report comment on pull request #8 and
+`proofs/README.md`.

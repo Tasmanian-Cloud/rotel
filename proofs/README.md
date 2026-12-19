@@ -31,11 +31,6 @@ The pure cores that production itself calls:
   compared by begin offset.
 * **`pure::offsets::LineOffset::end_offset`** — the resume-position
   arithmetic the file tracker persists (`offset + len`).
-* **`pure::backoff::jittered_delay_ms`** — the jitter arithmetic
-  `src/exporters/http/retry.rs` calls for every retry delay. Laws: the
-  result is always `>= 1`; it never reaches `backoff + width` where
-  `width = max(backoff/2, 1)`; for a non-negative draw it stays at or below
-  `backoff + width/2`.
 
 ## What is deliberately NOT proved (the boundary)
 
@@ -49,13 +44,22 @@ The pure cores that production itself calls:
   `src/receivers/kafka/offset_tracker/property_tests.rs`,
   `src/receivers/file/offset_tracker/property_tests.rs` and
   `src/receivers/kafka/offset_tracker/hegel_tests.rs` — each validated with mutation
-  controls (see the PR description and
-  `artifacts/rotel/verification-pilot-report.md`).
+  controls (see the verification report comment on pull request #8).
+* **The retry-delay jitter laws.** `pure::backoff::jittered_delay_ms` is
+  the jitter arithmetic `src/exporters/http/retry.rs` calls for every
+  retry delay. It is extracted, but its laws — the result is always
+  `>= 1`; it never reaches `backoff + width` where
+  `width = max(backoff/2, 1)`; for a non-negative draw it stays at or
+  below `backoff + width/2` — are NOT proved in Lean (no scalar
+  `PartialEq` specification lemma in the pinned release). They are
+  covered by the mutation-controlled property tests in
+  `src/exporters/http/retry/property_tests.rs`.
 * **The retry policy's wall-clock logic** (`Instant::now`, broadcast wake
  ups) — time-dependent, outside the pure extraction; covered by the
   property tests in `src/exporters/http/retry/property_tests.rs`.
 
-Per `proof-verifier.md`: nothing here invents a weaker hand-written model
+Per the verification rules for this pilot (see the verification report
+comment on pull request #8): nothing here invents a weaker hand-written model
 and calls it a Charon/Aeneas proof — the hand-free theorems are about the
 extracted definitions, and everything else is labelled a test.
 
