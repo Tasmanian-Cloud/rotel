@@ -1,0 +1,12 @@
+[package]
+name = "rotel-extract"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Charon translation unit for Rotel's pure watermark and retry-backoff cores. Development-only; its own workspace root, not a member of any workspace."
+
+[lib]
+path = "lib.rs"
+
+# Its own workspace root: cargo must not treat it as part of another workspace.
+[workspace]

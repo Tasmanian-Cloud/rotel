@@ -14,6 +14,7 @@ pub mod exporters;
 pub mod init;
 pub mod listener;
 pub mod otlp;
+pub(crate) mod pure;
 pub mod receivers;
 pub mod semconv;
 pub mod telemetry;

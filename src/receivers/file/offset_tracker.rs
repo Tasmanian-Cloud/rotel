@@ -16,35 +16,17 @@
 //!
 //! This allows the log record's offset to represent "where this record starts"
 //! while still being able to compute the resume position (offset + len).
+//!
+//! The per-file ledger itself (pending set + high-water mark) lives in
+//! `crate::pure::offsets::LineLedger`, the same pure code the proofs in
+//! `proofs/` extract; this module owns the `FileId` map and the nack policy.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
+use crate::pure::offsets::LineLedger;
 use crate::receivers::file::input::FileId;
 
-/// Represents a line's position in a file.
-///
-/// The offset is the byte position where the line BEGINS, and len is the
-/// total bytes consumed (including newline). This allows computing the
-/// end position as `offset + len`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineOffset {
-    /// Byte position where the line begins
-    pub offset: u64,
-    /// Length of the line in bytes (including newline)
-    pub len: u32,
-}
-
-impl LineOffset {
-    /// Create a new LineOffset
-    pub fn new(offset: u64, len: u32) -> Self {
-        Self { offset, len }
-    }
-
-    /// Get the ending byte position (offset + len)
-    pub fn end_offset(&self) -> u64 {
-        self.offset + self.len as u64
-    }
-}
+pub use crate::pure::offsets::LineOffset;
 
 /// Tracks pending offsets per file for at-least-once delivery.
 ///
@@ -55,10 +37,9 @@ impl LineOffset {
 /// Offsets are stored as (begin_offset -> len) pairs, where begin_offset is
 /// the byte position where a line starts and len is the line's byte length.
 pub struct FileOffsetTracker {
-    /// Maps FileId to a sorted map of pending offsets (begin_offset -> len)
-    files: HashMap<FileId, BTreeMap<u64, u32>>,
-    /// High water marks per file (highest acknowledged offset with its length)
-    high_water_marks: HashMap<FileId, LineOffset>,
+    /// Maps FileId to the file's ledger: its pending offsets and high-water
+    /// mark.
+    files: HashMap<FileId, LineLedger>,
     /// Whether finite retry is enabled (when false, nacks should panic)
     finite_retry_enabled: bool,
 }
@@ -68,7 +49,6 @@ impl FileOffsetTracker {
     pub fn new(finite_retry_enabled: bool) -> Self {
         Self {
             files: HashMap::new(),
-            high_water_marks: HashMap::new(),
             finite_retry_enabled,
         }
     }
@@ -76,16 +56,15 @@ impl FileOffsetTracker {
     /// Track an offset for a specific file.
     /// Call this when dispatching a batch to the pipeline.
     pub fn track(&mut self, file_id: FileId, line_offset: LineOffset) {
-        let file_offsets = self.files.entry(file_id).or_default();
-        file_offsets.insert(line_offset.offset, line_offset.len);
+        self.files.entry(file_id).or_default().track(line_offset);
     }
 
     /// Track multiple offsets for a specific file.
     /// Call this when dispatching a batch with multiple lines.
     pub fn track_batch(&mut self, file_id: FileId, offsets: &[LineOffset]) {
-        let file_offsets = self.files.entry(file_id).or_default();
+        let ledger = self.files.entry(file_id).or_default();
         for line_offset in offsets {
-            file_offsets.insert(line_offset.offset, line_offset.len);
+            ledger.track(*line_offset);
         }
     }
 
@@ -95,26 +74,18 @@ impl FileOffsetTracker {
     /// The LineOffset contains both the begin offset and length, which is needed
     /// to properly track the high water mark for computing the resume position.
     pub fn acknowledge(&mut self, file_id: FileId, line_offset: LineOffset) {
-        // Update high water mark if this offset is higher
-        let hwm = self
-            .high_water_marks
+        self.files
             .entry(file_id)
-            .or_insert(LineOffset::new(0, 0));
-        if line_offset.offset > hwm.offset {
-            *hwm = line_offset;
-        }
-
-        // Remove from pending (file entry stays - FileCoordinator manages file lifecycle)
-        if let Some(file_offsets) = self.files.get_mut(&file_id) {
-            file_offsets.remove(&line_offset.offset);
-        }
+            .or_default()
+            .acknowledge(line_offset);
     }
 
     /// Acknowledge multiple offsets for a specific file.
     /// Call this when the exporter successfully exports a batch.
     pub fn acknowledge_batch(&mut self, file_id: FileId, offsets: &[LineOffset]) {
-        for &line_offset in offsets {
-            self.acknowledge(file_id, line_offset);
+        let ledger = self.files.entry(file_id).or_default();
+        for line_offset in offsets {
+            ledger.acknowledge(*line_offset);
         }
     }
 
@@ -156,16 +127,16 @@ impl FileOffsetTracker {
     pub fn get_committable_offset(&self, file_id: FileId) -> Option<u64> {
         self.files
             .get(&file_id)
-            .and_then(|offsets| offsets.first_key_value().map(|(offset, _)| *offset))
+            .and_then(|ledger| ledger.committable())
     }
 
     /// Get committable offsets for all tracked files.
     /// Returns a map from FileId to the lowest pending begin offset.
     pub fn get_all_committable_offsets(&self) -> HashMap<FileId, u64> {
         let mut committable = HashMap::new();
-        for (file_id, offsets) in &self.files {
-            if let Some((min_offset, _)) = offsets.first_key_value() {
-                committable.insert(*file_id, *min_offset);
+        for (file_id, ledger) in &self.files {
+            if let Some(offset) = ledger.committable() {
+                committable.insert(*file_id, offset);
             }
         }
         committable
@@ -173,28 +144,29 @@ impl FileOffsetTracker {
 
     /// Get the high water mark for a specific file (highest acknowledged offset with length).
     pub fn get_high_water_mark(&self, file_id: FileId) -> Option<LineOffset> {
-        self.high_water_marks.get(&file_id).copied()
+        self.files
+            .get(&file_id)
+            .and_then(|ledger| ledger.high_water_mark())
     }
 
     /// Get the number of pending offsets for a specific file.
     pub fn pending_count(&self, file_id: FileId) -> usize {
         self.files
             .get(&file_id)
-            .map(|offsets| offsets.len())
+            .map(|ledger| ledger.pending_count())
             .unwrap_or(0)
     }
 
     /// Get the total number of pending offsets across all files.
     pub fn total_pending(&self) -> usize {
-        self.files.values().map(|offsets| offsets.len()).sum()
+        self.files.values().map(|ledger| ledger.pending_count()).sum()
     }
 
     /// Check if a file has any pending offsets.
     pub fn has_pending(&self, file_id: FileId) -> bool {
         self.files
             .get(&file_id)
-            .map(|offsets| !offsets.is_empty())
-            .unwrap_or(false)
+            .is_some_and(|ledger| ledger.has_pending())
     }
 
     /// Get the lowest pending offset for a specific file.
@@ -210,44 +182,26 @@ impl FileOffsetTracker {
     /// - If no pending offsets: returns hwm.offset + hwm.len (end of last acked line)
     /// - None if no state for this file
     pub fn get_persistable_offset(&self, file_id: FileId) -> Option<u64> {
-        // If there are pending offsets, return the lowest one
-        // This ensures at-least-once delivery: on restart we re-read from the
-        // lowest unacked offset
-        if let Some(lowest_pending) = self.get_committable_offset(file_id) {
-            return Some(lowest_pending);
-        }
-
-        // No pending offsets - return end of high water mark (hwm.offset + hwm.len)
-        // This is the position after the last fully acknowledged line
-        self.high_water_marks
+        self.files
             .get(&file_id)
-            .map(|hwm| hwm.end_offset())
+            .and_then(|ledger| ledger.persistable())
     }
 
     /// Get persistable offsets for all files that have state.
     /// Returns a map from FileId to the offset to persist.
     pub fn get_all_persistable_offsets(&self) -> HashMap<FileId, u64> {
-        let mut result = HashMap::new();
-
-        // Collect all file IDs from both pending and high water marks
-        let mut all_file_ids: std::collections::HashSet<FileId> =
-            self.files.keys().copied().collect();
-        all_file_ids.extend(self.high_water_marks.keys().copied());
-
-        for file_id in all_file_ids {
-            if let Some(offset) = self.get_persistable_offset(file_id) {
-                result.insert(file_id, offset);
-            }
-        }
-
-        result
+        self.files
+            .iter()
+            .filter_map(|(file_id, ledger)| {
+                ledger.persistable().map(|offset| (*file_id, offset))
+            })
+            .collect()
     }
 
     /// Remove all tracking for a specific file.
     /// Call this when a file is closed/removed.
     pub fn remove_file(&mut self, file_id: FileId) {
         self.files.remove(&file_id);
-        self.high_water_marks.remove(&file_id);
     }
 
     /// Get all currently tracked file IDs.
@@ -261,6 +215,9 @@ impl Default for FileOffsetTracker {
         Self::new(false) // Default to indefinite retry (safer default)
     }
 }
+
+#[cfg(test)]
+mod property_tests;
 
 #[cfg(test)]
 mod tests {

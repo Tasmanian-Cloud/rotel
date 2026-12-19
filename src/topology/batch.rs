@@ -5,6 +5,9 @@ use std::fmt;
 use std::time::Duration;
 use tokio::time::Instant;
 
+#[cfg(test)]
+mod property_tests;
+
 #[derive(Clone)]
 pub struct BatchConfig {
     pub max_size: usize,

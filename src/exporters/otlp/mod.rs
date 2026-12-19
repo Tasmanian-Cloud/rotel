@@ -35,6 +35,9 @@ pub(crate) mod errors;
 mod client;
 mod grpc_codec;
 mod http_codec;
+
+#[cfg(test)]
+mod property_tests;
 pub mod signer;
 
 // Re-exported because `config_builder` (public) takes a `RetryConfig`:
