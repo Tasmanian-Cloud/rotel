@@ -8,10 +8,10 @@ package rotelProofs where
   ]
 
 -- The Aeneas Lean backend is not vendored. Point `proofs/.box/aeneas-lean` at an
--- installation of the pinned release (sha256 in `proofs/PINS`); on the build
--- box this is
---   ln -sfn /home/ctown-admin/factory/.tools/aeneas-lean proofs/.box/aeneas-lean
--- See `proofs/README.md` for the full reproduction recipe.
+-- installation of the pinned release (sha256 in `proofs/PINS`):
+--   ln -sfn "$AENEAS_LEAN_BACKEND" proofs/.box/aeneas-lean
+-- See `proofs/README.md` for the full reproduction recipe (it documents
+-- AENEAS_LEAN_BACKEND and the other machine-specific variables).
 --
 -- The backend's transitive dependencies (Mathlib and friends) are also not
 -- rebuilt: on the build box they are already materialized and built inside

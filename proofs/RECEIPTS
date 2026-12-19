@@ -1,28 +1,52 @@
 # Rotel proofs — receipts of the green run
 
-Written by the run of 2026-12-12 on nervous-system-twn (build box, via
-box-run --host box). A receipt is evidence of a run; the Lean kernel's
-verdict is the proof. Digests bind this tree to the recorded artifacts.
+Written by the run of 2026-12-12 on the shared build box. A receipt is
+evidence of a run; the Lean kernel's verdict is the proof. Digests bind
+this tree to the recorded artifacts.
 
 ## Toolchain (see PINS)
 
 | tool | version | sha256 |
 |---|---|---|
 | charon | 0.1.254 (b104e24fea7d721b71e6c39fd70f26ff20bc0980) | c4a1f107558b82e03d973ea390aab2c81d80608f69f4bd35b365147138a131e5 |
-| charon-driver | (same tree, identity/) | b0f1df5247189421e3284424ed1c2faf463f5b46e4051da356859b573889979c |
+| charon-driver | (same tree, pinned toolchain directory) | b0f1df5247189421e3284424ed1c2faf463f5b46e4051da356859b573889979c |
 | aeneas | 505b6ca3-dirty | 9de90f1b4423d2b08bd674ca183263e2942b401765e01d225d1f1f8462da9e53 |
 | rustc (charon's) | nightly-2026-08-18 | n/a |
 | lean | v4.31.0 (elan toolchain leanprover--lean4---v4.31.0) | n/a |
-| Lean backend | /home/ctown-admin/factory/.tools/aeneas-lean (v4.31.0, prebuilt: 8176 Mathlib + 248 Aeneas oleans) | n/a (linked via proofs/.box/aeneas-lean) |
+| Lean backend | the pinned Aeneas Lean backend linked at `proofs/.box/aeneas-lean` (v4.31.0, prebuilt: 8176 Mathlib + 248 Aeneas oleans) | n/a |
 
 ## Stages (all exit 0)
 
 1. **charon cargo --preset aeneas** → `proofs/lean/rotel_extract.llbc`
-   sha256 `96e3d8eb831202780768bcc8c9f1d70776a81db6f7027f687d272d65be687dfa`
+   sha256 of the run's output `96e3d8eb831202780768bcc8c9f1d70776a81db6f7027f687d272d65be687dfa`
 2. **aeneas -backend lean** → `proofs/lean/RotelExtract.lean` (106 lines)
    sha256 `ca64872fea2b30364c6dd48e579696ba2901b4222876c7aeef10061473ad1a25`
 3. **lake build RotelExtract.Laws** → exit 0
 4. **lake env lean RotelExtract/Audit.lean** → exit 0
+
+## Published-artifact adjustment (2026-12-19)
+
+A rerun was attempted on 2026-12-19 with the pinned release
+re-materialized from the published `AENEAS_ARCHIVE_URL` of `PINS`
+(archive verified against `AENEAS_ARCHIVE_SHA256`); it did not start
+within the bounded lock wait — the shared aeneas lock was held by another
+proof lane for the entire 45-minute window — so no second run happened
+and no receipt on this page was re-measured. Instead, the published
+artifacts were adjusted by hand, and each adjustment is the removal of a
+machine-specific path and nothing else: the absolute dest_file record in
+the LLBC options became the repository-relative
+`proofs/lean/rotel_extract.llbc`, and the machine-specific comment about
+linking the backend (which lives in the handwritten
+`lean/lakefile.lean`, not in generated output) was rewritten in neutral
+words. `RotelExtract.lean` needed no adjustment: it is published exactly
+as the run produced it. Re-inserting the removed path into the published
+LLBC reproduces the run's digest byte-for-byte, so the only difference
+between the two digests below is the removed path.
+
+| file | sha256 of the run's output | sha256 of the published file |
+|---|---|---|
+| `proofs/lean/rotel_extract.llbc` | `96e3d8eb831202780768bcc8c9f1d70776a81db6f7027f687d272d65be687dfa` | `9c4467c4a53f0da077468242a71efd663131fa1e46713cf261e5fb7dc7c0e444` |
+| `proofs/lean/RotelExtract.lean` | `ca64872fea2b30364c6dd48e579696ba2901b4222876c7aeef10061473ad1a25` | `ca64872fea2b30364c6dd48e579696ba2901b4222876c7aeef10061473ad1a25` (published as produced) |
 
 ## Axiom audit output (verbatim)
 

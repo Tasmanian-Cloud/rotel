@@ -61,20 +61,25 @@ extracted definitions, and everything else is labelled a test.
 
 ## How to reproduce
 
-On the build box (nervous-system-twn), inside a checkout of this branch:
+On the shared build box (or any host with the pinned toolchain; see `PINS`),
+inside a checkout of this branch:
 
 ```sh
-BOX=/home/ctown-admin/factory/apeiron-aeneas-build/identity     # pinned charon/aeneas
-LEAN_BACKEND=/home/ctown-admin/factory/.tools/aeneas-lean       # pinned backend, prebuilt
+# Machine-specific locations come from the environment; the script has no
+# defaults and fails with a clear message when one of them is missing.
+export AENEAS_BOX=/dir/with/the/pinned/charon+charon-driver+aeneas
+export AENEAS_LEAN_BACKEND=/dir/of/the/prebuilt/lean-backend
+export AENEAS_LOCK=/path/of/the/shared/lock
 
 # 0. disk guard: keep the proof scratch tiny; df -h / first
-mkdir -p proofs/.box && ln -sfn "$LEAN_BACKEND" proofs/.box/aeneas-lean
+mkdir -p proofs/.box && ln -sfn "$AENEAS_LEAN_BACKEND" proofs/.box/aeneas-lean
 
 # 1. Charon: rotel-extract -> LLBC (run from the repo root so Source:
-#    annotations stay relative and byte-stable)
+#    annotations stay relative and byte-stable). The script takes the shared
+#    lock (flock "$AENEAS_LOCK") around the charon and aeneas calls.
 SYSROOT=proofs/.box/aeneas-sysroot
 export CHARON_MIRI_SYSROOT=$SYSROOT CHARON_MIRI_SYSROOTS=$SYSROOT MIRI_SYSROOT=$SYSROOT
-"$BOX/charon" cargo --preset aeneas \
+"$AENEAS_BOX/charon" cargo --preset aeneas \
     --dest-file proofs/lean/rotel_extract.llbc \
     --start-from crate::w_jittered_delay_ms \
     --start-from crate::w_raise_watermark \
@@ -83,8 +88,12 @@ export CHARON_MIRI_SYSROOT=$SYSROOT CHARON_MIRI_SYSROOTS=$SYSROOT MIRI_SYSROOT=$
     -- --manifest-path proofs/extract/Cargo.toml --locked --offline --lib \
        --target-dir proofs/extract/target
 
+# 1b. the script rewrites the absolute dest_file recorded in the LLBC
+#     options to the repository-relative published path, so the committed
+#     artifact never carries a machine path
+
 # 2. Aeneas: LLBC -> Lean
-"$BOX/aeneas" -backend lean -dest proofs/lean -no-progress-bar \
+"$AENEAS_BOX/aeneas" -backend lean -dest proofs/lean -no-progress-bar \
     proofs/lean/rotel_extract.llbc
 
 # 3. Lean: build the backend-linked package, then the axiom audit

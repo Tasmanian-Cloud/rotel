@@ -8,37 +8,45 @@
 #
 # Runs on a host with the pinned toolchain (see PINS): charon + charon-driver
 # + aeneas from an Aeneas installation, elan's lake/lean for v4.31.0, and the
-# pinned Aeneas Lean backend linked at proofs/.box/aeneas. On the fleet build
-# box (nervous-system-twn) that is:
+# pinned Aeneas Lean backend linked at proofs/.box/aeneas-lean. The
+# machine-specific locations come from the environment; there are no
+# defaults:
 #
-#   BOX=/home/ctown-admin/factory/apeiron-aeneas-build/identity
-#   BACKEND=/home/ctown-admin/factory/.tools/aeneas-lean
-#   proofs/regen.sh
+#   AENEAS_BOX            directory holding the pinned charon, charon-driver
+#                         and aeneas binaries
+#   AENEAS_LEAN_BACKEND   directory of the prebuilt Aeneas Lean backend
+#                         (lean-toolchain v4.31.0, prebuilt .lake tree)
+#   AENEAS_LOCK           path of the shared lock that serializes the
+#                         charon/aeneas invocations across proof lanes
 #
-# The charon/aeneas invocations take the shared aeneas.lock so concurrent
-# proof lanes on the same box serialize:
-#
-#   flock /home/ctown-admin/factory/.target/aeneas.lock proofs/regen.sh
+# The script fails with a clear message when one of them is unset.
 #
 # The Lean build only reads the backend's prebuilt .lake tree (path
 # dependency), so nothing under the backend directory is rebuilt.
 
 set -eu
 
-PROOF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_DIR=$(CDPATH= cd -- "$PROOF_DIR/.." && pwd)
+PROOF_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_DIR=$(CDPATH='' cd -- "$PROOF_DIR/.." && pwd)
 
-BOX=${AENEAS_BOX:-/home/ctown-admin/factory/apeiron-aeneas-build/identity}
+for v in AENEAS_BOX AENEAS_LEAN_BACKEND AENEAS_LOCK; do
+    [ -n "${!v:-}" ] || { echo "missing environment variable: $v (see the header of proofs/regen.sh)" >&2; exit 2; }
+done
+BOX=$AENEAS_BOX
 CHARON="$BOX/charon"
 CHARON_DRIVER="$BOX/charon-driver"
 AENEAS="$BOX/aeneas"
-LEAN_BACKEND_SRC=${AENEAS_LEAN_BACKEND:-/home/ctown-admin/factory/.tools/aeneas-lean}
-LOCK=${AENEAS_LOCK:-/home/ctown-admin/factory/.target/aeneas.lock}
+LEAN_BACKEND_SRC=$AENEAS_LEAN_BACKEND
+LOCK=$AENEAS_LOCK
 
 for f in "$CHARON" "$CHARON_DRIVER" "$AENEAS"; do
-    [ -f "$f" ] && [ -x "$f" ] || { echo "missing tool: $f" >&2; exit 2; }
+    if [ ! -f "$f" ] || [ ! -x "$f" ]; then echo "missing tool: $f" >&2; exit 2; fi
 done
 [ -d "$LEAN_BACKEND_SRC" ] || { echo "missing Lean backend: $LEAN_BACKEND_SRC" >&2; exit 2; }
+
+# Every charon/aeneas invocation takes the shared lock so concurrent proof
+# lanes on the same host serialize.
+locked() { flock "$LOCK" bash -c 'exec "$@"' _ "$@"; }
 
 # Elan's shims (lake, lean) must be on PATH; the backend's lean-toolchain
 # selects v4.31.0.
@@ -58,7 +66,7 @@ cd "$REPO_DIR"
 
 # Charon extracts with its own pinned rustc and needs std compiled with full
 # MIR; keep the sysroot inside this lane so the shared cache is not touched.
-CHARON_TOOLCHAIN=$("$CHARON" toolchain-version)
+CHARON_TOOLCHAIN=$(locked "$CHARON" toolchain-version)
 SYSROOT="$PROOF_DIR/.box/aeneas-sysroot/$CHARON_TOOLCHAIN"
 export CHARON_MIRI_SYSROOT="$SYSROOT"
 export CHARON_MIRI_SYSROOTS="$SYSROOT"
@@ -66,7 +74,7 @@ export MIRI_SYSROOT="$SYSROOT"
 
 run_extract() {
     mkdir -p "$PROOF_DIR/lean" "$PROOF_DIR/extract/target"
-    "$CHARON" cargo --preset aeneas \
+    locked "$CHARON" cargo --preset aeneas \
         --dest-file "$LLBC" \
         --start-from crate::w_jittered_delay_ms \
         --start-from crate::w_raise_watermark \
@@ -74,7 +82,12 @@ run_extract() {
         --start-from crate::w_line_end_offset \
         -- --manifest-path "$PROOF_DIR/extract/Cargo.toml" --offline --lib \
            --target-dir "$EXTRACT_TARGET"
-    "$AENEAS" -backend lean -dest "$PROOF_DIR/lean" -no-progress-bar "$LLBC"
+    # Charon records the --dest-file argument verbatim in the LLBC options
+    # record; rewrite it to the repository-relative published path so the
+    # committed artifact never carries a machine path. This must happen
+    # before anything hashes or publishes the file.
+    sed -i "s|\"dest_file\"[[:space:]]*:[[:space:]]*\"[^\"]*\"|\"dest_file\":\"proofs/lean/$CRATE.llbc\"|" "$LLBC"
+    locked "$AENEAS" -backend lean -dest "$PROOF_DIR/lean" -no-progress-bar "$LLBC"
     # Aeneas may leave trailing blanks; normalize so --check is byte-stable.
     sed -i 's/[[:blank:]]*$//' "$GENERATED"
 }
@@ -113,6 +126,6 @@ case "${1:-}" in
 esac
 
 echo "== receipts =="
-"$CHARON" toolchain-version
-"$AENEAS" -version
+locked "$CHARON" toolchain-version
+locked "$AENEAS" -version
 sha256sum "$LLBC" "$GENERATED"

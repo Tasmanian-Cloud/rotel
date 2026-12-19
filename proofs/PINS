@@ -3,10 +3,10 @@
 #
 # Same pins wirefold and iotaDB use (iotadb `proofs/PINS`): the PUBLISHED
 # Aeneas release archive, verified by sha256, and the Charon commit that
-# release ships. On nervous-system-twn the pinned binaries live at
-# /home/ctown-admin/factory/apeiron-aeneas-build/identity/ and the matching
-# prebuilt Lean backend at /home/ctown-admin/factory/.tools/aeneas-lean
-# (lean-toolchain v4.31.0, Mathlib at the lakefile's v4.31.0 tag).
+# release ships. On the shared build box the pinned binaries live in the
+# Charon/Aeneas directory given by `AENEAS_BOX` and the matching prebuilt
+# Lean backend (lean-toolchain v4.31.0, Mathlib at the lakefile's v4.31.0
+# tag) in the directory given by `AENEAS_LEAN_BACKEND`.
 AENEAS_ARCHIVE_URL=https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.09.09-505b6ca/aeneas-linux-x86_64.tar.gz
 AENEAS_ARCHIVE_SHA256=d5ba53b1370d30866bcd86de5e34abfbadf09e76b3689a7f70f458cd0c133591
 AENEAS_VERSION=505b6ca3-dirty
